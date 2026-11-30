@@ -1,0 +1,1626 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CHRONO DRIFT: Збирач уламків часу</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,300;0,500;0,700;1,400&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --cyan: #00f0ff;
+            --magenta: #ff2a85;
+            --gold: #ffcc4d;
+            --bg-void: #04060d;
+            --glass: rgba(8, 13, 28, 0.72);
+            --border-cyan: rgba(0, 240, 255, 0.35);
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: var(--bg-void);
+            font-family: 'Exo 2', sans-serif;
+            color: #e6f4ff;
+        }
+
+        .font-cyber {
+            font-family: 'Orbitron', sans-serif;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+
+        /* Screen-space atmospheric overlays */
+        .vignette-layer {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 4;
+            background: radial-gradient(circle at center, transparent 52%, rgba(2, 4, 12, 0.78) 100%);
+            transition: box-shadow 0.35s ease, background 0.35s ease;
+        }
+
+        body.stasis-active .vignette-layer {
+            box-shadow: inset 0 0 110px rgba(139, 92, 246, 0.55), inset 0 0 40px rgba(0, 240, 255, 0.45);
+            background: radial-gradient(circle at center, rgba(88, 28, 135, 0.12) 45%, rgba(17, 12, 46, 0.85) 100%);
+        }
+
+        body.boost-active .vignette-layer {
+            box-shadow: inset 0 0 90px rgba(0, 240, 255, 0.45);
+        }
+
+        body.damage-flash .vignette-layer {
+            box-shadow: inset 0 0 130px rgba(255, 42, 133, 0.85);
+        }
+
+        /* Speed Lines Canvas Overlay */
+        #speed-lines-canvas {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 3;
+            opacity: 0;
+            transition: opacity 0.25s ease;
+        }
+        body.boost-active #speed-lines-canvas {
+            opacity: 0.75;
+        }
+
+        /* Glassmorphism Cyber Panels */
+        .astral-panel {
+            background: linear-gradient(145deg, rgba(10, 16, 36, 0.78), rgba(5, 8, 20, 0.88));
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid var(--border-cyan);
+            box-shadow: 0 10px 35px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(0, 240, 255, 0.2);
+            border-radius: 14px;
+        }
+
+        .astral-btn {
+            background: linear-gradient(135deg, rgba(0, 240, 255, 0.16), rgba(139, 92, 246, 0.22));
+            border: 1px solid rgba(0, 240, 255, 0.55);
+            color: #e0fbff;
+            border-radius: 10px;
+            transition: all 0.22s ease;
+            cursor: pointer;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+        }
+        .astral-btn:hover {
+            background: linear-gradient(135deg, rgba(0, 240, 255, 0.35), rgba(139, 92, 246, 0.4));
+            border-color: #ffffff;
+            box-shadow: 0 0 22px rgba(0, 240, 255, 0.45);
+            transform: translateY(-1px);
+        }
+        .astral-btn:active {
+            transform: translateY(1px);
+        }
+
+        .astral-btn-primary {
+            background: linear-gradient(135deg, #00f0ff, #0284c7);
+            color: #030712;
+            font-weight: 800;
+            border: 1px solid #bae6fd;
+            box-shadow: 0 0 28px rgba(0, 240, 255, 0.45);
+        }
+        .astral-btn-primary:hover {
+            background: linear-gradient(135deg, #67e8f9, #0ea5e9);
+            color: #020617;
+            box-shadow: 0 0 38px rgba(0, 240, 255, 0.75);
+        }
+
+        .cyan-glow {
+            color: #67e8f9;
+            text-shadow: 0 0 20px rgba(0, 240, 255, 0.65);
+        }
+        .gold-glow {
+            color: #fde68a;
+            text-shadow: 0 0 20px rgba(255, 204, 77, 0.65);
+        }
+
+        /* Radar Ring */
+        #radar-canvas {
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(0, 240, 255, 0.12) 0%, rgba(4, 8, 22, 0.92) 75%);
+            border: 1px solid rgba(0, 240, 255, 0.45);
+            box-shadow: inset 0 0 18px rgba(0, 240, 255, 0.2);
+        }
+
+        /* Mobile Touch Controls */
+        .touch-btn {
+            background: rgba(10, 18, 40, 0.72);
+            border: 1px solid rgba(0, 240, 255, 0.4);
+            backdrop-filter: blur(8px);
+            border-radius: 12px;
+            color: #67e8f9;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            touch-action: manipulation;
+        }
+        .touch-btn:active {
+            background: rgba(0, 240, 255, 0.35);
+            transform: scale(0.95);
+        }
+
+        @keyframes pulseBorder {
+            0%, 100% { border-color: rgba(255, 204, 77, 0.5); box-shadow: 0 0 15px rgba(255, 204, 77, 0.25); }
+            50% { border-color: rgba(255, 240, 179, 0.95); box-shadow: 0 0 28px rgba(255, 204, 77, 0.65); }
+        }
+        .astrolabe-ready {
+            animation: pulseBorder 1.8s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Viewport & Speed Lines -->
+    <div id="canvas-container"></div>
+    <canvas id="speed-lines-canvas"></canvas>
+    <div class="vignette-layer"></div>
+
+    <!-- Cinematic Title Overlay -->
+    <div id="title-screen" class="fixed inset-0 z-30 flex flex-col justify-between p-6 sm:p-12 bg-gradient-to-b from-[#03050c]/80 via-transparent to-[#03050c]/90">
+        <div class="mt-6 sm:mt-10 text-center max-w-3xl mx-auto">
+            <p class="font-cyber text-xs sm:text-sm tracking-[0.4em] text-cyan-300/80 mb-2">АСТРАЛЬНИЙ НУАР • 3D СИМУЛЯЦІЯ</p>
+            <h1 class="font-cyber text-4xl sm:text-6xl md:text-7xl font-black tracking-wider cyan-glow leading-none">
+                CHRONO DRIFT
+            </h1>
+            <h2 class="font-cyber text-lg sm:text-2xl font-medium tracking-[0.25em] gold-glow mt-2">
+                ЗБИРАЧ УЛАМКІВ ЧАСУ
+            </h2>
+        </div>
+
+        <div class="max-w-xl mx-auto w-full text-center mb-4 sm:mb-8">
+            <div class="astral-panel p-5 sm:p-7 mb-6">
+                <p class="text-sm sm:text-base text-slate-200 leading-relaxed mb-4">
+                    Велика Астролябія зупинилася, розколовши потік часу на <span class="text-cyan-300 font-semibold">12 Хроно-Сфер</span>. Керуйте астральним глайдером, використовуйте <span class="text-purple-300 font-semibold">Хроно-Стазис</span>, щоб уповільнювати лазерні бар'єри, та поверніть уламки до центрального Ядра.
+                </p>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] text-cyan-200/90 border-t border-cyan-500/25 pt-3">
+                    <div><strong class="text-white block">WASD / Стрілки</strong>Пілотування</div>
+                    <div><strong class="text-white block">SHIFT</strong>Гіпер-Форсаж</div>
+                    <div><strong class="text-white block">ПРОБІЛ</strong>Імпульс-Стрибок</div>
+                    <div><strong class="text-purple-300 block">E / ПКМ</strong>Хроно-Стазис</div>
+                </div>
+            </div>
+
+            <button id="btn-start" class="astral-btn astral-btn-primary font-cyber px-10 py-4 text-base sm:text-lg tracking-[0.2em]">
+                ✦ СТАРТ ПОЛЬОТУ ✦
+            </button>
+        </div>
+    </div>
+
+    <!-- Main Gameplay HUD -->
+    <div id="hud-layer" class="fixed inset-0 z-20 pointer-events-none hidden">
+        
+        <!-- Top Row: Zone & Objective | Shards, Hull & Radar -->
+        <div class="flex items-start justify-between gap-3 p-3 sm:p-5">
+            
+            <!-- Left: Zone & Objective -->
+            <div class="flex flex-col gap-2.5 max-w-xs sm:max-w-sm pointer-events-auto">
+                <div class="astral-panel p-3.5 sm:p-4">
+                    <div class="flex items-center justify-between gap-2 border-b border-cyan-400/20 pb-2 mb-2">
+                        <div>
+                            <p class="text-[10px] font-cyber uppercase tracking-[0.25em] text-cyan-400">Сектор Кільця</p>
+                            <h3 id="hud-zone" class="font-cyber text-base sm:text-lg font-bold text-white leading-tight">Центральна Обсерваторія</h3>
+                        </div>
+                        <button id="btn-audio" class="astral-btn px-2.5 py-1.5 text-xs flex items-center gap-1" title="Звук та синтезатор">
+                            <span id="audio-icon">🔊</span>
+                        </button>
+                    </div>
+                    <p id="hud-objective" class="text-xs sm:text-sm text-cyan-100/90 leading-snug">
+                        Зберіть усі <span class="text-cyan-300 font-semibold">12 Хроно-Сфер</span> у чотирьох зонах Астрального Кільця.
+                    </p>
+                </div>
+
+                <!-- Hull Integrity & Chrono-Energy Bars -->
+                <div class="astral-panel p-3.5 flex flex-col gap-2.5">
+                    <!-- Shields / Hull -->
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-cyber uppercase tracking-wider text-slate-300">Щити Корпусу</span>
+                        <div id="hull-pips" class="flex items-center gap-1.5">
+                            <span class="w-6 h-2.5 rounded-sm bg-cyan-400 shadow-[0_0_8px_#00f0ff]"></span>
+                            <span class="w-6 h-2.5 rounded-sm bg-cyan-400 shadow-[0_0_8px_#00f0ff]"></span>
+                            <span class="w-6 h-2.5 rounded-sm bg-cyan-400 shadow-[0_0_8px_#00f0ff]"></span>
+                        </div>
+                    </div>
+
+                    <!-- Chrono-Energy Gauge -->
+                    <div>
+                        <div class="flex items-center justify-between text-[11px] font-cyber mb-1">
+                            <span class="text-purple-300">ХРОНО-ЕНЕРГІЯ</span>
+                            <span id="energy-pct" class="text-cyan-300">100%</span>
+                        </div>
+                        <div class="w-full h-2 bg-slate-900/90 rounded-full overflow-hidden border border-cyan-500/30">
+                            <div id="energy-bar" class="h-full bg-gradient-to-r from-purple-500 via-cyan-400 to-cyan-200 w-full transition-all duration-75"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right: Shards Counter & Mini-Radar -->
+            <div class="flex flex-col items-end gap-2.5 pointer-events-auto">
+                <div id="shards-panel" class="astral-panel px-4 py-2.5 flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-full bg-cyan-400/15 border border-cyan-300 flex items-center justify-center text-cyan-300 shadow-[0_0_15px_rgba(0,240,255,0.4)] font-cyber text-sm">
+                        ◈
+                    </div>
+                    <div>
+                        <p class="text-[10px] font-cyber uppercase tracking-widest text-slate-400">Хроно-Сфери</p>
+                        <p class="font-cyber text-xl sm:text-2xl font-bold cyan-glow leading-none">
+                            <span id="hud-shards">0</span> <span class="text-sm text-slate-400">/ 12</span>
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Interactive Radar -->
+                <div class="astral-panel p-2 flex flex-col items-center">
+                    <canvas id="radar-canvas" width="116" height="116"></canvas>
+                    <span class="text-[9px] font-cyber tracking-widest text-cyan-300/75 mt-1">АСТРО-РАДАР</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Archivist AI Holographic Transmission Box -->
+        <div id="transmission-box" class="fixed bottom-24 sm:bottom-20 left-1/2 -translate-x-1/2 z-30 w-11/12 max-w-xl hidden pointer-events-none">
+            <div class="astral-panel p-4 sm:p-5 border-cyan-300/70">
+                <div class="flex items-center justify-between mb-1.5">
+                    <span class="font-cyber text-[11px] tracking-[0.25em] text-cyan-300 flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-cyan-400 animate-ping"></span>
+                        АРХІВАРІУС ШІ // ГОЛО-КАНАЛ
+                    </span>
+                    <span id="transmission-id" class="font-cyber text-[10px] text-amber-300">ФРАГМЕНТ #01</span>
+                </div>
+                <p id="transmission-text" class="text-xs sm:text-sm text-slate-100 leading-relaxed min-h-[2.75rem]"></p>
+            </div>
+        </div>
+
+        <!-- Center Status Alert (Stasis / Astrolabe Prompt) -->
+        <div id="status-banner" class="fixed top-24 left-1/2 -translate-x-1/2 z-20 pointer-events-none hidden">
+            <div class="astral-panel px-5 py-2 border-purple-400/70 text-center">
+                <span id="status-banner-text" class="font-cyber text-xs sm:text-sm tracking-[0.2em] text-purple-200">
+                    ⏳ ХРОНО-СТАЗИС АКТИВОВАНО
+                </span>
+            </div>
+        </div>
+
+        <!-- Bottom Controls Bar & Touch Controls -->
+        <div class="fixed bottom-3 sm:bottom-5 inset-x-3 sm:inset-x-6 flex items-end justify-between pointer-events-none">
+            
+            <!-- Mobile Touch Steering -->
+            <div class="grid grid-cols-3 gap-1.5 w-32 h-32 sm:hidden pointer-events-auto">
+                <div></div>
+                <button class="touch-btn text-base" data-key="KeyW">▲</button>
+                <div></div>
+                <button class="touch-btn text-base" data-key="KeyA">◀</button>
+                <button class="touch-btn text-base" data-key="KeyS">▼</button>
+                <button class="touch-btn text-base" data-key="KeyD">▶</button>
+            </div>
+
+            <!-- Desktop Controls Legend -->
+            <div class="hidden sm:flex astral-panel px-4 py-2 items-center gap-5 text-xs text-slate-300 pointer-events-auto">
+                <span><strong class="text-cyan-300 font-cyber">WASD</strong> — Політ</span>
+                <span><strong class="text-cyan-300 font-cyber">SHIFT</strong> — Форсаж</span>
+                <span><strong class="text-cyan-300 font-cyber">ПРОБІЛ</strong> — Стрибок</span>
+                <span><strong class="text-purple-300 font-cyber">E / ПКМ</strong> — Хроно-Стазис</span>
+            </div>
+
+            <!-- Action Ability Buttons (Works on both Mobile & Desktop) -->
+            <div class="flex items-center gap-2 pointer-events-auto">
+                <button id="btn-ability-jump" class="astral-btn px-3.5 py-2.5 text-xs font-cyber">
+                    ↑ Стрибок
+                </button>
+                <button id="btn-ability-stasis" class="astral-btn px-3.5 py-2.5 text-xs font-cyber border-purple-400/70 text-purple-200">
+                    ⏳ Стазис [E]
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Victory / Finale Modal -->
+    <div id="victory-modal" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#03050c]/80 backdrop-blur-md hidden">
+        <div class="astral-panel w-full max-w-lg p-6 sm:p-8 text-center border-2 border-amber-300/80">
+            <p class="font-cyber text-xs tracking-[0.35em] text-amber-300 mb-2">СИНХРОНІЗАЦІЮ ЗАВЕРШЕНО</p>
+            <h2 class="font-cyber text-3xl sm:text-5xl font-black gold-glow mb-3">ЯДРО ЧАСУ ЗАПАЛЕНО!</h2>
+            <p class="text-sm sm:text-base text-slate-200 leading-relaxed mb-6">
+                Усі 12 Хроно-Сфер повернулися до Великої Астролябії. Потік часу Астрального Кільця відновлено, а темрява розсіялася у сяйві вічності.
+            </p>
+            <div class="grid grid-cols-2 gap-4 mb-6">
+                <div class="p-3 rounded-xl bg-white/5 border border-cyan-400/30">
+                    <span class="block text-[11px] font-cyber text-slate-400">ЗІБРАНО УЛАМКІВ</span>
+                    <strong id="stat-shards" class="font-cyber text-2xl cyan-glow">12 / 12</strong>
+                </div>
+                <div class="p-3 rounded-xl bg-white/5 border border-amber-400/30">
+                    <span class="block text-[11px] font-cyber text-slate-400">ЧАС ПОДОРОЖІ</span>
+                    <strong id="stat-time" class="font-cyber text-2xl gold-glow">00:00</strong>
+                </div>
+            </div>
+            <button id="btn-replay" class="astral-btn astral-btn-primary font-cyber px-8 py-3.5 text-sm tracking-widest">
+                ↻ НОВИЙ ЦИКЛ ЧАСУ
+            </button>
+        </div>
+    </div>
+
+    <!-- Three.js CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+    /**
+     * CHRONO DRIFT: ЗБИРАЧ УЛАМКІВ ЧАСУ
+     * Атмосферна 3D-гра в стилі кіберпанк / астральний нуар на Three.js.
+     */
+
+    // =========================================================================
+    // 1. PROCEDURAL PBR TEXTURES (OBSIDIAN GRID & GLOW SPRITES)
+    // =========================================================================
+    function createObsidianFloorTexture() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 512;
+        const ctx = canvas.getContext('2d');
+
+        // Deep obsidian slate base
+        ctx.fillStyle = '#060a14';
+        ctx.fillRect(0, 0, 512, 512);
+
+        // Subtle metallic micro-grain
+        for (let i = 0; i < 2500; i++) {
+            const x = Math.random() * 512;
+            const y = Math.random() * 512;
+            ctx.fillStyle = Math.random() > 0.5 ? 'rgba(0, 240, 255, 0.035)' : 'rgba(255, 255, 255, 0.025)';
+            ctx.fillRect(x, y, 2, 2);
+        }
+
+        // Major & Minor Astral Grid Lines
+        ctx.strokeStyle = 'rgba(0, 240, 255, 0.14)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(1, 1, 510, 510);
+
+        ctx.strokeStyle = 'rgba(0, 240, 255, 0.055)';
+        ctx.lineWidth = 1;
+        for (let step = 128; step < 512; step += 128) {
+            ctx.beginPath();
+            ctx.moveTo(step, 0);
+            ctx.lineTo(step, 512);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(0, step);
+            ctx.lineTo(512, step);
+            ctx.stroke();
+        }
+
+        // Corner node accent
+        ctx.fillStyle = 'rgba(0, 240, 255, 0.35)';
+        ctx.fillRect(0, 0, 6, 6);
+
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(36, 36);
+        return tex;
+    }
+
+    function createGlowSpriteTexture() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 64;
+        canvas.height = 64;
+        const ctx = canvas.getContext('2d');
+        const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+        grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+        grad.addColorStop(0.3, 'rgba(125, 249, 255, 0.75)');
+        grad.addColorStop(1, 'rgba(0, 240, 255, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 64, 64);
+        return new THREE.CanvasTexture(canvas);
+    }
+
+    // =========================================================================
+    // 2. PROCEDURAL WEB AUDIO SYNTHESIZER (CYBER-AMBIENT + SFX)
+    // =========================================================================
+    class ChronoAudioSynthesizer {
+        constructor() {
+            this.ctx = null;
+            this.enabled = true;
+            this.running = false;
+            this.step = 0;
+            this.timer = null;
+            // Hypnotic D-minor cyberpunk arpeggio
+            this.arpNotes = [
+                146.83, 174.61, 220.00, 261.63,
+                293.66, 261.63, 220.00, 174.61,
+                130.81, 164.81, 196.00, 246.94,
+                261.63, 246.94, 196.00, 164.81
+            ];
+        }
+
+        init() {
+            if (!this.ctx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) this.ctx = new AudioCtx();
+            }
+            if (this.ctx && this.ctx.state === 'suspended') {
+                this.ctx.resume();
+            }
+        }
+
+        startAmbient() {
+            this.init();
+            if (!this.ctx || this.running) return;
+            this.running = true;
+
+            const tick = () => {
+                if (!this.running) return;
+                if (this.enabled && this.ctx && this.ctx.state === 'running') {
+                    const isStasis = GameState.stasisActive;
+                    const freq = this.arpNotes[this.step % this.arpNotes.length] * (isStasis ? 0.5 : 1);
+                    this.playSynthTone(freq, isStasis ? 'sine' : 'triangle', 0.032, isStasis ? 0.65 : 0.35);
+
+                    if (this.step % 4 === 0) {
+                        this.playSynthTone(isStasis ? 36.71 : 73.42, 'sawtooth', 0.025, 0.75, 220);
+                    }
+                    this.step++;
+                }
+                this.timer = setTimeout(tick, GameState.stasisActive ? 360 : 210);
+            };
+            tick();
+        }
+
+        toggle() {
+            this.init();
+            this.enabled = !this.enabled;
+            if (this.enabled && !this.running) this.startAmbient();
+            return this.enabled;
+        }
+
+        playSynthTone(freq, type = 'sine', vol = 0.06, duration = 0.4, filterFreq = 1200) {
+            if (!this.enabled || !this.ctx) return;
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const filter = this.ctx.createBiquadFilter();
+            const gain = this.ctx.createGain();
+
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, now);
+
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(filterFreq, now);
+
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.exponentialRampToValueAtTime(vol, now + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+            osc.connect(filter);
+            filter.connect(gain);
+            gain.connect(this.ctx.destination);
+
+            osc.start(now);
+            osc.stop(now + duration);
+        }
+
+        playShardCollect(count) {
+            this.init();
+            const base = 523.25 + count * 28;
+            [base, base * 1.25, base * 1.5, base * 2].forEach((f, i) => {
+                setTimeout(() => this.playSynthTone(f, 'sine', 0.085, 0.55, 3000), i * 55);
+            });
+        }
+
+        playStasisEngage() {
+            this.init();
+            if (!this.enabled || !this.ctx) return;
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(320, now);
+            osc.frequency.exponentialRampToValueAtTime(65, now + 0.65);
+
+            gain.gain.setValueAtTime(0.12, now);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.7);
+
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.7);
+        }
+
+        playJumpPulse() {
+            this.init();
+            if (!this.enabled || !this.ctx) return;
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(160, now);
+            osc.frequency.exponentialRampToValueAtTime(480, now + 0.25);
+            gain.gain.setValueAtTime(0.08, now);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.28);
+        }
+
+        playShieldHit() {
+            this.init();
+            this.playSynthTone(95, 'sawtooth', 0.14, 0.45, 420);
+            setTimeout(() => this.playSynthTone(68, 'sawtooth', 0.12, 0.45, 320), 80);
+        }
+
+        playVictoryChord() {
+            this.init();
+            [293.66, 440.00, 554.37, 659.25, 880.00, 1174.66].forEach((f, i) => {
+                setTimeout(() => this.playSynthTone(f, 'triangle', 0.09, 1.8, 3500), i * 95);
+            });
+        }
+    }
+
+    const sfx = new ChronoAudioSynthesizer();
+
+    // =========================================================================
+    // 3. GAME STATE & ARCHIVIST LORE TRANSMISSIONS
+    // =========================================================================
+    const ARCHIVIST_LOGS = {
+        1: 'Перший Хроно-Уламок стабілізовано. Кожна сфера містить фрагмент пам’яті Астрального Кільця.',
+        3: 'Увага: лазерні бар’єри синхронізовані з розірваним циклом. Використовуйте Хроно-Стазис [E], щоб сповільнити їхній рух.',
+        6: 'Половину темпоральної матриці зібрано. Руїни Обсерваторії починають відгукуватися на резонанс вашого глайдера.',
+        9: 'Дев’ять уламків у резонансі. Астральний Шпиль та Кільце Годинників пульсують у єдиному ритмі.',
+        12: 'Усі 12 Хроно-Сфер зібрано! Повертайтеся до Великої Астролябії в центрі сектора, щоб запалити Ядро Часу!'
+    };
+
+    const GameState = {
+        started: false,
+        victory: false,
+        shardsCollected: 0,
+        totalShards: 12,
+        hull: 3,
+        maxHull: 3,
+        energy: 100,
+        stasisActive: false,
+        boostActive: false,
+        invulnTimer: 0,
+        elapsedTime: 0,
+        currentZone: 'Центральна Обсерваторія'
+    };
+
+    // =========================================================================
+    // 4. THREE.JS SCENE, RENDERER & VOLUMETRIC LIGHTING
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x03050c);
+    scene.fog = new THREE.FogExp2(0x040713, 0.0095);
+
+    const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 280);
+    camera.position.set(0, 12, 34);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    container.appendChild(renderer.domElement);
+
+    // Lighting
+    const hemiLight = new THREE.HemisphereLight(0x38bdf8, 0x090d1f, 0.75);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0x7dd3fc, 1.1);
+    dirLight.position.set(35, 55, 25);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+    dirLight.shadow.camera.near = 5;
+    dirLight.shadow.camera.far = 160;
+    const shadowBound = 75;
+    dirLight.shadow.camera.left = -shadowBound;
+    dirLight.shadow.camera.right = shadowBound;
+    dirLight.shadow.camera.top = shadowBound;
+    dirLight.shadow.camera.bottom = -shadowBound;
+    scene.add(dirLight);
+
+    // Magenta rim light for cyberpunk contrast
+    const magentaRimLight = new THREE.DirectionalLight(0xff2a85, 0.55);
+    magentaRimLight.position.set(-40, 22, -35);
+    scene.add(magentaRimLight);
+
+    const floorTex = createObsidianFloorTexture();
+    const glowTex = createGlowSpriteTexture();
+
+    // Reflective Dark Obsidian Arena Floor
+    const floorMat = new THREE.MeshPhysicalMaterial({
+        map: floorTex,
+        color: 0x0b1224,
+        roughness: 0.18,
+        metalness: 0.65,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.12
+    });
+    const floorMesh = new THREE.Mesh(new THREE.CircleGeometry(135, 64), floorMat);
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.receiveShadow = true;
+    scene.add(floorMesh);
+
+    // Outer Containment Neon Ring
+    const boundaryRing = new THREE.Mesh(
+        new THREE.RingGeometry(128, 130, 96),
+        new THREE.MeshBasicMaterial({ color: 0x00f0ff, side: THREE.DoubleSide, transparent: true, opacity: 0.45 })
+    );
+    boundaryRing.rotation.x = -Math.PI / 2;
+    boundaryRing.position.y = 0.05;
+    scene.add(boundaryRing);
+
+    // =========================================================================
+    // 5. CENTRAL ASTRAL ASTROLABE MONUMENT
+    // =========================================================================
+    const astrolabeGroup = new THREE.Group();
+    astrolabeGroup.position.set(0, 0, 0);
+    scene.add(astrolabeGroup);
+
+    // Stepped Obsidian & Gold Dais
+    const daisBase = new THREE.Mesh(
+        new THREE.CylinderGeometry(8.5, 10.2, 0.8, 32),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.3, metalness: 0.8 })
+    );
+    daisBase.position.y = 0.4;
+    daisBase.receiveShadow = true;
+    astrolabeGroup.add(daisBase);
+
+    const daisGlowRing = new THREE.Mesh(
+        new THREE.TorusGeometry(8.6, 0.12, 12, 48),
+        new THREE.MeshBasicMaterial({ color: 0xffcc4d })
+    );
+    daisGlowRing.rotation.x = Math.PI / 2;
+    daisGlowRing.position.y = 0.82;
+    astrolabeGroup.add(daisGlowRing);
+
+    // Rotating Astrolabe Clockwork Rings
+    const goldMetalMat = new THREE.MeshStandardMaterial({
+        color: 0xffcc4d,
+        metalness: 0.92,
+        roughness: 0.18,
+        emissive: 0x5c3d08,
+        emissiveIntensity: 0.45
+    });
+    const cyanNeonMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
+
+    const astroRing1 = new THREE.Mesh(new THREE.TorusGeometry(5.6, 0.18, 12, 64), goldMetalMat);
+    astroRing1.position.y = 7.5;
+    astrolabeGroup.add(astroRing1);
+
+    const astroRing2 = new THREE.Mesh(new THREE.TorusGeometry(4.4, 0.14, 12, 64), goldMetalMat);
+    astroRing2.position.y = 7.5;
+    astroRing2.rotation.x = Math.PI / 3;
+    astrolabeGroup.add(astroRing2);
+
+    const astroRing3 = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.1, 10, 48), cyanNeonMat);
+    astroRing3.position.y = 7.5;
+    astroRing3.rotation.y = Math.PI / 4;
+    astrolabeGroup.add(astroRing3);
+
+    // Core of Time Crystal inside Astrolabe
+    const timeCoreMat = new THREE.MeshPhysicalMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.65,
+        roughness: 0.1,
+        metalness: 0.2
+    });
+    const timeCoreMesh = new THREE.Mesh(new THREE.OctahedronGeometry(1.45, 0), timeCoreMat);
+    timeCoreMesh.position.y = 7.5;
+    astrolabeGroup.add(timeCoreMesh);
+
+    const astrolabeLight = new THREE.PointLight(0xffcc4d, 2.2, 36);
+    astrolabeLight.position.set(0, 7.5, 0);
+    astrolabeGroup.add(astrolabeLight);
+
+    // =========================================================================
+    // 6. ARCHITECTURAL ZONES, MONOLITHS, SHARDS & MOVING LASER BARRIERS
+    // =========================================================================
+    const staticColliders = []; // { x, z, r }
+    const shards = []; // { id, mesh, light, x, z, collected, baseY }
+    const laserBarriers = []; // { group, cx, cz, radius, angle, speed, length }
+    const gravityAnomalies = []; // { mesh, x, z, radius }
+
+    function buildAstralEnvironment() {
+        const monolithMat = new THREE.MeshStandardMaterial({
+            color: 0x0d1426,
+            roughness: 0.35,
+            metalness: 0.75
+        });
+        const magentaNeonMat = new THREE.MeshBasicMaterial({ color: 0xff2a85 });
+
+        // 4 Architectural Sectors around the Ring
+        // Zone 1: Неонові Моноліти (North-East)
+        // Zone 2: Кільце Забутих Годинників (South-East)
+        // Zone 3: Астральний Шпиль (South-West)
+        // Zone 4: Західні Руїни Обсерваторії (North-West)
+        const pillarPlacements = [
+            // North-East Monoliths
+            { x: 28, z: -26, w: 3.2, h: 18, d: 3.2, neon: cyanNeonMat },
+            { x: 44, z: -38, w: 4.0, h: 24, d: 4.0, neon: magentaNeonMat },
+            { x: 22, z: -52, w: 2.8, h: 15, d: 2.8, neon: cyanNeonMat },
+            { x: 56, z: -18, w: 3.5, h: 20, d: 3.5, neon: goldMetalMat },
+            // South-East Forgotten Clockwork
+            { x: 32, z: 28, w: 3.6, h: 16, d: 3.6, neon: goldMetalMat },
+            { x: 52, z: 42, w: 4.2, h: 22, d: 4.2, neon: cyanNeonMat },
+            { x: 20, z: 54, w: 3.0, h: 14, d: 3.0, neon: magentaNeonMat },
+            // South-West Astral Spire
+            { x: -30, z: 30, w: 3.8, h: 21, d: 3.8, neon: magentaNeonMat },
+            { x: -48, z: 46, w: 4.5, h: 26, d: 4.5, neon: cyanNeonMat },
+            { x: -24, z: 56, w: 3.0, h: 16, d: 3.0, neon: goldMetalMat },
+            // North-West Ruins
+            { x: -32, z: -28, w: 3.4, h: 19, d: 3.4, neon: cyanNeonMat },
+            { x: -50, z: -42, w: 4.2, h: 25, d: 4.2, neon: goldMetalMat },
+            { x: -22, z: -55, w: 3.1, h: 17, d: 3.1, neon: magentaNeonMat }
+        ];
+
+        pillarPlacements.forEach((p, idx) => {
+            const g = new THREE.Group();
+            g.position.set(p.x, 0, p.z);
+
+            const body = new THREE.Mesh(new THREE.BoxGeometry(p.w, p.h, p.d), monolithMat);
+            body.position.y = p.h * 0.5;
+            body.castShadow = true;
+            body.receiveShadow = true;
+            g.add(body);
+
+            // Vertical glowing neon inlay strip
+            const strip = new THREE.Mesh(new THREE.BoxGeometry(p.w + 0.12, p.h * 0.75, 0.22), p.neon);
+            strip.position.y = p.h * 0.5;
+            g.add(strip);
+
+            // Floating crown ring above tall monoliths
+            if (idx % 2 === 0) {
+                const halo = new THREE.Mesh(new THREE.TorusGeometry(p.w * 0.85, 0.08, 8, 28), p.neon);
+                halo.rotation.x = Math.PI / 2;
+                halo.position.y = p.h + 1.8;
+                g.add(halo);
+            }
+
+            scene.add(g);
+            staticColliders.push({ x: p.x, z: p.z, r: Math.max(p.w, p.d) * 0.62 });
+        });
+
+        // Giant Decorative Neon Sky Arches across the Horizon
+        for (let a = 0; a < 4; a++) {
+            const angle = (a / 4) * Math.PI * 2 + Math.PI / 4;
+            const arch = new THREE.Mesh(
+                new THREE.TorusGeometry(26, 0.35, 10, 48, Math.PI),
+                a % 2 === 0 ? cyanNeonMat : magentaNeonMat
+            );
+            arch.position.set(Math.cos(angle) * 86, 0, Math.sin(angle) * 86);
+            arch.rotation.y = -angle + Math.PI / 2;
+            scene.add(arch);
+        }
+
+        // 12 Collectible Chrono-Shards distributed across all 4 zones
+        const shardCoords = [
+            [18, -22], [38, -32], [46, -12],   // Zone 1: Неонові Моноліти
+            [24, 22],  [44, 34],  [14, 46],    // Zone 2: Кільце Годинників
+            [-22, 24], [-40, 38], [-16, 48],   // Zone 3: Астральний Шпиль
+            [-24, -22],[-42, -34],[-14, -48]   // Zone 4: Західні Руїни
+        ];
+
+        const shardGeo = new THREE.OctahedronGeometry(0.95, 0);
+        const shardMat = new THREE.MeshPhysicalMaterial({
+            color: 0x67e8f9,
+            emissive: 0x00f0ff,
+            emissiveIntensity: 0.85,
+            roughness: 0.1,
+            metalness: 0.2
+        });
+
+        shardCoords.forEach(([sx, sz], index) => {
+            const sg = new THREE.Group();
+            sg.position.set(sx, 2.0, sz);
+
+            const core = new THREE.Mesh(shardGeo, shardMat);
+            core.scale.set(0.85, 1.35, 0.85);
+            sg.add(core);
+
+            const ring = new THREE.Mesh(
+                new THREE.TorusGeometry(1.35, 0.05, 8, 32),
+                goldMetalMat
+            );
+            ring.rotation.x = Math.PI / 2;
+            sg.add(ring);
+
+            const light = new THREE.PointLight(0x00f0ff, 1.5, 14);
+            sg.add(light);
+
+            scene.add(sg);
+            shards.push({
+                id: index + 1,
+                group: sg,
+                core,
+                ring,
+                x: sx,
+                z: sz,
+                collected: false
+            });
+        });
+
+        // Rotating Sweeping Laser Barriers (can be slowed with Chrono-Stasis or jumped over!)
+        const barrierConfigs = [
+            { cx: 28, cz: -26, length: 14, speed: 1.25, angle: 0 },
+            { cx: 32, cz: 28,  length: 15, speed: -1.15, angle: 1.2 },
+            { cx: -30, cz: 30, length: 15, speed: 1.35, angle: 2.4 },
+            { cx: -32, cz: -28,length: 14, speed: -1.2, angle: 0.8 },
+            { cx: 0, cz: 0,    length: 22, speed: 0.65, angle: 0.4 }
+        ];
+
+        const beamMat = new THREE.MeshBasicMaterial({
+            color: 0xff2a85,
+            transparent: true,
+            opacity: 0.88
+        });
+
+        barrierConfigs.forEach(cfg => {
+            const bg = new THREE.Group();
+            bg.position.set(cfg.cx, 1.15, cfg.cz);
+
+            // Dual-arm sweeping laser beam
+            const beamGeo = new THREE.CylinderGeometry(0.14, 0.14, cfg.length * 2, 10);
+            beamGeo.rotateZ(Math.PI / 2);
+            const beamMesh = new THREE.Mesh(beamGeo, beamMat);
+            bg.add(beamMesh);
+
+            // End emitters
+            [-cfg.length, cfg.length].forEach(ex => {
+                const cap = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 10), magentaNeonMat);
+                cap.position.x = ex;
+                bg.add(cap);
+            });
+
+            scene.add(bg);
+            laserBarriers.push({
+                group: bg,
+                cx: cfg.cx,
+                cz: cfg.cz,
+                length: cfg.length,
+                speed: cfg.speed,
+                angle: cfg.angle
+            });
+        });
+
+        // Gravity / Time Distortion Wells (swirling purple rings on ground)
+        const anomalyCoords = [[0, -34], [36, 0], [0, 34], [-36, 0]];
+        anomalyCoords.forEach(([ax, az]) => {
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(2.2, 3.6, 36),
+                new THREE.MeshBasicMaterial({ color: 0xa855f7, side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
+            );
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.set(ax, 0.08, az);
+            scene.add(ring);
+            gravityAnomalies.push({ mesh: ring, x: ax, z: az, radius: 3.6 });
+        });
+    }
+
+    buildAstralEnvironment();
+
+    // =========================================================================
+    // 7. DEEP-SPACE STARFIELD & FLOATING ASTRAL NEBULA DUST
+    // =========================================================================
+    const starCount = 1600;
+    const starGeo = new THREE.BufferGeometry();
+    const starPos = new Float32Array(starCount * 3);
+    const starCol = new Float32Array(starCount * 3);
+
+    for (let i = 0; i < starCount; i++) {
+        starPos[i * 3] = (Math.random() - 0.5) * 260;
+        starPos[i * 3 + 1] = 2 + Math.random() * 95;
+        starPos[i * 3 + 2] = (Math.random() - 0.5) * 260;
+
+        const palette = i % 3;
+        starCol[i * 3] = palette === 1 ? 1.0 : 0.45;
+        starCol[i * 3 + 1] = palette === 0 ? 0.94 : (palette === 2 ? 0.82 : 0.35);
+        starCol[i * 3 + 2] = palette === 2 ? 0.45 : 1.0;
+    }
+
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    starGeo.setAttribute('color', new THREE.BufferAttribute(starCol, 3));
+
+    const starPoints = new THREE.Points(
+        starGeo,
+        new THREE.PointsMaterial({
+            size: 0.75,
+            map: glowTex,
+            vertexColors: true,
+            transparent: true,
+            opacity: 0.85,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+        })
+    );
+    scene.add(starPoints);
+
+    // =========================================================================
+    // 8. PLAYER CRAFT — SLEEK ASTRAL HOVER-GLIDER WITH THRUSTER TRAIL
+    // =========================================================================
+    class AstralHoverGlider {
+        constructor() {
+            this.root = new THREE.Group();
+            this.hullGroup = new THREE.Group();
+            this.root.add(this.hullGroup);
+
+            this.position = new THREE.Vector3(0, 1.35, 22);
+            this.root.position.copy(this.position);
+
+            this.velocity = new THREE.Vector3();
+            this.verticalVel = 0;
+            this.yaw = 0;
+            this.roll = 0;
+            this.pitch = 0;
+
+            this.buildCraft();
+        }
+
+        buildCraft() {
+            const hullMat = new THREE.MeshStandardMaterial({
+                color: 0x0f172a,
+                metalness: 0.88,
+                roughness: 0.2
+            });
+            const trimGoldMat = new THREE.MeshStandardMaterial({
+                color: 0xffcc4d,
+                metalness: 0.92,
+                roughness: 0.18
+            });
+            const cyanGlowMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
+            const magentaGlowMat = new THREE.MeshBasicMaterial({ color: 0xff2a85 });
+
+            // Sleek Arrowhead Fuselage
+            const noseGeo = new THREE.ConeGeometry(0.68, 3.2, 6);
+            noseGeo.rotateX(-Math.PI / 2);
+            const fuselage = new THREE.Mesh(noseGeo, hullMat);
+            fuselage.scale.set(1.15, 0.52, 1.0);
+            fuselage.castShadow = true;
+            this.hullGroup.add(fuselage);
+
+            // Canopy Cockpit
+            const canopyGeo = new THREE.SphereGeometry(0.45, 16, 12);
+            const canopy = new THREE.Mesh(
+                canopyGeo,
+                new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, metalness: 0.9, roughness: 0.08 })
+            );
+            canopy.scale.set(0.85, 0.45, 1.7);
+            canopy.position.set(0, 0.22, 0.1);
+            this.hullGroup.add(canopy);
+
+            // Swept Astral Wings
+            [-1, 1].forEach(side => {
+                const wing = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.08, 0.95), hullMat);
+                wing.position.set(side * 1.05, -0.04, 0.45);
+                wing.rotation.y = side * -0.42;
+                wing.rotation.z = side * -0.12;
+                wing.castShadow = true;
+                this.hullGroup.add(wing);
+
+                const edge = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.05, 0.08), cyanGlowMat);
+                edge.position.set(side * 1.05, -0.04, 0.02);
+                edge.rotation.y = side * -0.42;
+                edge.rotation.z = side * -0.12;
+                this.hullGroup.add(edge);
+            });
+
+            // Rotating Gyroscopic Chrono-Ring around Rear Thruster
+            this.gyroRing = new THREE.Mesh(new THREE.TorusGeometry(0.82, 0.045, 10, 32), trimGoldMat);
+            this.gyroRing.position.set(0, 0.05, 1.15);
+            this.hullGroup.add(this.gyroRing);
+
+            // Twin Plasma Thruster Nozzles & Exhaust Cones
+            this.thrusterFlames = [];
+            [-0.32, 0.32].forEach(tx => {
+                const flameGeo = new THREE.ConeGeometry(0.18, 1.35, 12);
+                flameGeo.rotateX(Math.PI / 2);
+                const flame = new THREE.Mesh(flameGeo, cyanGlowMat);
+                flame.position.set(tx, 0, 2.05);
+                this.hullGroup.add(flame);
+                this.thrusterFlames.push(flame);
+            });
+
+            // Under-chassis Hover Light
+            this.craftLight = new THREE.PointLight(0x00f0ff, 1.8, 14);
+            this.craftLight.position.set(0, 0.5, 0);
+            this.root.add(this.craftLight);
+        }
+
+        update(dt, time, input) {
+            if (GameState.invulnTimer > 0) {
+                GameState.invulnTimer -= dt;
+                this.hullGroup.visible = Math.floor(GameState.invulnTimer * 16) % 2 === 0;
+            } else {
+                this.hullGroup.visible = true;
+            }
+
+            // Turning
+            const turnSpeed = 2.35;
+            if (input.left) this.yaw += turnSpeed * dt;
+            if (input.right) this.yaw -= turnSpeed * dt;
+
+            // Boost & Energy Management
+            const wantsBoost = input.boost && input.forward && GameState.energy > 5;
+            GameState.boostActive = wantsBoost;
+            document.body.classList.toggle('boost-active', wantsBoost);
+
+            const maxSpeed = wantsBoost ? 38.0 : 21.5;
+            const accel = wantsBoost ? 58.0 : 34.0;
+
+            const forwardDir = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+
+            if (input.forward) {
+                this.velocity.addScaledVector(forwardDir, accel * dt);
+            } else if (input.backward) {
+                this.velocity.addScaledVector(forwardDir, -accel * 0.65 * dt);
+            }
+
+            // Gravity anomaly pull check
+            for (const anom of gravityAnomalies) {
+                const dist = Math.hypot(this.position.x - anom.x, this.position.z - anom.z);
+                if (dist < anom.radius) {
+                    const pull = new THREE.Vector3(anom.x - this.position.x, 0, anom.z - this.position.z).normalize();
+                    this.velocity.addScaledVector(pull, (GameState.stasisActive ? 5 : 16) * dt);
+                }
+            }
+
+            // Drag & Speed Cap
+            this.velocity.multiplyScalar(Math.pow(0.18, dt));
+            if (this.velocity.length() > maxSpeed) {
+                this.velocity.setLength(maxSpeed);
+            }
+
+            // Next horizontal position + Monolith Collision
+            const nextX = this.position.x + this.velocity.x * dt;
+            const nextZ = this.position.z + this.velocity.z * dt;
+
+            let collided = false;
+            if (Math.hypot(nextX, nextZ) > 127) {
+                collided = true;
+            } else {
+                for (const col of staticColliders) {
+                    if (Math.hypot(nextX - col.x, nextZ - col.z) < col.r + 1.2) {
+                        collided = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!collided) {
+                this.position.x = nextX;
+                this.position.z = nextZ;
+            } else {
+                this.velocity.multiplyScalar(-0.45);
+            }
+
+            // Vertical Hover & Jump Impulse
+            const baseHoverHeight = 1.35 + Math.sin(time * 3.8) * 0.14;
+            if (this.position.y > baseHoverHeight || this.verticalVel > 0) {
+                this.position.y += this.verticalVel * dt;
+                this.verticalVel -= 26.0 * dt;
+                if (this.position.y <= baseHoverHeight) {
+                    this.position.y = baseHoverHeight;
+                    this.verticalVel = 0;
+                }
+            } else {
+                this.position.y = baseHoverHeight;
+            }
+
+            // Dynamic Banking / Roll & Pitch Physics
+            const targetRoll = (input.left ? 0.42 : 0) + (input.right ? -0.42 : 0);
+            const targetPitch = wantsBoost ? -0.14 : (input.forward ? -0.06 : 0);
+            this.roll += (targetRoll - this.roll) * Math.min(1, dt * 9);
+            this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 8);
+
+            this.root.position.copy(this.position);
+            this.root.rotation.y = this.yaw;
+            this.hullGroup.rotation.z = this.roll;
+            this.hullGroup.rotation.x = this.pitch;
+
+            // Gyro ring & Thruster flame animation
+            this.gyroRing.rotation.z += dt * (wantsBoost ? 9.0 : 3.2);
+            const flameScale = wantsBoost ? 1.85 + Math.random() * 0.4 : (input.forward ? 1.15 : 0.45);
+            this.thrusterFlames.forEach(f => {
+                f.scale.set(1, 1, flameScale);
+            });
+        }
+
+        jump() {
+            if (this.position.y <= 1.75) {
+                this.verticalVel = 12.8;
+                sfx.playJumpPulse();
+            }
+        }
+    }
+
+    const player = new AstralHoverGlider();
+    scene.add(player.root);
+
+    // =========================================================================
+    // 9. SPEED LINES 2D OVERLAY & INTERACTIVE MINI-RADAR
+    // =========================================================================
+    const speedCanvas = document.getElementById('speed-lines-canvas');
+    const speedCtx = speedCanvas.getContext('2d');
+    const radarCanvas = document.getElementById('radar-canvas');
+    const radarCtx = radarCanvas.getContext('2d');
+
+    function resizeSpeedCanvas() {
+        speedCanvas.width = window.innerWidth;
+        speedCanvas.height = window.innerHeight;
+    }
+    resizeSpeedCanvas();
+
+    function drawSpeedLines() {
+        if (!GameState.boostActive) return;
+        const w = speedCanvas.width;
+        const h = speedCanvas.height;
+        speedCtx.clearRect(0, 0, w, h);
+
+        const cx = w * 0.5;
+        const cy = h * 0.5;
+        speedCtx.strokeStyle = 'rgba(0, 240, 255, 0.35)';
+        speedCtx.lineWidth = 2;
+
+        for (let i = 0; i < 28; i++) {
+            const a = Math.random() * Math.PI * 2;
+            const innerR = Math.min(w, h) * (0.32 + Math.random() * 0.15);
+            const outerR = Math.max(w, h) * 0.75;
+            speedCtx.beginPath();
+            speedCtx.moveTo(cx + Math.cos(a) * innerR, cy + Math.sin(a) * innerR);
+            speedCtx.lineTo(cx + Math.cos(a) * outerR, cy + Math.sin(a) * outerR);
+            speedCtx.stroke();
+        }
+    }
+
+    function drawMiniRadar() {
+        const size = radarCanvas.width;
+        const half = size * 0.5;
+        const scale = half / 85;
+
+        radarCtx.clearRect(0, 0, size, size);
+
+        // Radar range circles
+        radarCtx.strokeStyle = 'rgba(0, 240, 255, 0.18)';
+        radarCtx.lineWidth = 1;
+        [0.35, 0.7].forEach(r => {
+            radarCtx.beginPath();
+            radarCtx.arc(half, half, half * r, 0, Math.PI * 2);
+            radarCtx.stroke();
+        });
+
+        // Relative rotation aligned with player's forward heading
+        const cosY = Math.cos(player.yaw);
+        const sinY = Math.sin(player.yaw);
+
+        const toRadarCoords = (wx, wz) => {
+            const dx = wx - player.position.x;
+            const dz = wz - player.position.z;
+            const rx = dx * cosY - dz * sinY;
+            const rz = dx * sinY + dz * cosY;
+            return {
+                x: Math.max(6, Math.min(size - 6, half + rx * scale)),
+                y: Math.max(6, Math.min(size - 6, half + rz * scale))
+            };
+        };
+
+        // Central Astrolabe Marker (Gold Star)
+        const astroPt = toRadarCoords(0, 0);
+        radarCtx.fillStyle = GameState.shardsCollected >= GameState.totalShards ? '#ffcc4d' : 'rgba(255, 204, 77, 0.65)';
+        radarCtx.beginPath();
+        radarCtx.arc(astroPt.x, astroPt.y, GameState.shardsCollected >= GameState.totalShards ? 5 : 3.5, 0, Math.PI * 2);
+        radarCtx.fill();
+
+        // Remaining Chrono-Shards (Cyan Blips)
+        radarCtx.fillStyle = '#00f0ff';
+        for (const s of shards) {
+            if (s.collected) continue;
+            const pt = toRadarCoords(s.x, s.z);
+            radarCtx.beginPath();
+            radarCtx.arc(pt.x, pt.y, 2.6, 0, Math.PI * 2);
+            radarCtx.fill();
+        }
+
+        // Player Arrow in Center
+        radarCtx.fillStyle = '#ffffff';
+        radarCtx.beginPath();
+        radarCtx.moveTo(half, half - 5);
+        radarCtx.lineTo(half - 4, half + 4);
+        radarCtx.lineTo(half + 4, half + 4);
+        radarCtx.closePath();
+        radarCtx.fill();
+    }
+
+    // =========================================================================
+    // 10. INPUT HANDLING & UI CONTROLLERS
+    // =========================================================================
+    const keys = {};
+    window.addEventListener('keydown', (e) => {
+        keys[e.code] = true;
+        if (!GameState.started) {
+            if (e.code === 'Enter' || e.code === 'Space') startGame();
+            return;
+        }
+        if (e.code === 'Space') player.jump();
+        if (e.code === 'KeyE') toggleChronoStasis();
+    });
+
+    window.addEventListener('keyup', (e) => {
+        keys[e.code] = false;
+    });
+
+    renderer.domElement.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        if (GameState.started && !GameState.victory) toggleChronoStasis();
+    });
+
+    // Touch D-Pad
+    document.querySelectorAll('.touch-btn').forEach(btn => {
+        const code = btn.dataset.key;
+        btn.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            keys[code] = true;
+        });
+        btn.addEventListener('pointerup', () => { keys[code] = false; });
+        btn.addEventListener('pointerleave', () => { keys[code] = false; });
+    });
+
+    function toggleChronoStasis() {
+        if (GameState.stasisActive) {
+            GameState.stasisActive = false;
+            document.body.classList.remove('stasis-active');
+            document.getElementById('status-banner').classList.add('hidden');
+        } else if (GameState.energy >= 20) {
+            GameState.stasisActive = true;
+            document.body.classList.add('stasis-active');
+            document.getElementById('status-banner-text').textContent = '⏳ ХРОНО-СТАЗИС АКТИВОВАНО — ЧАС УПОВІЛЬНЕНО';
+            document.getElementById('status-banner').classList.remove('hidden');
+            sfx.playStasisEngage();
+        }
+    }
+
+    let transmissionTimeout = null;
+    let typewriterInterval = null;
+
+    function triggerArchivistTransmission(shardCount) {
+        const msg = ARCHIVIST_LOGS[shardCount];
+        if (!msg) return;
+
+        const box = document.getElementById('transmission-box');
+        const textEl = document.getElementById('transmission-text');
+        const idEl = document.getElementById('transmission-id');
+
+        idEl.textContent = `ФРАГМЕНТ #${String(shardCount).padStart(2, '0')}`;
+        textEl.textContent = '';
+        box.classList.remove('hidden');
+
+        clearInterval(typewriterInterval);
+        clearTimeout(transmissionTimeout);
+
+        let idx = 0;
+        typewriterInterval = setInterval(() => {
+            textEl.textContent += msg[idx];
+            idx++;
+            if (idx >= msg.length) clearInterval(typewriterInterval);
+        }, 22);
+
+        transmissionTimeout = setTimeout(() => {
+            box.classList.add('hidden');
+        }, 6800);
+    }
+
+    function updateHullHUD() {
+        const pips = document.getElementById('hull-pips').children;
+        for (let i = 0; i < pips.length; i++) {
+            if (i < GameState.hull) {
+                pips[i].className = 'w-6 h-2.5 rounded-sm bg-cyan-400 shadow-[0_0_8px_#00f0ff] transition-all';
+            } else {
+                pips[i].className = 'w-6 h-2.5 rounded-sm bg-rose-950 border border-rose-500/40 transition-all';
+            }
+        }
+    }
+
+    function damagePlayerHull() {
+        if (GameState.invulnTimer > 0 || GameState.victory) return;
+        GameState.hull = Math.max(0, GameState.hull - 1);
+        GameState.invulnTimer = 1.6;
+        sfx.playShieldHit();
+        updateHullHUD();
+
+        document.body.classList.add('damage-flash');
+        setTimeout(() => document.body.classList.remove('damage-flash'), 350);
+
+        if (GameState.hull === 0) {
+            // Emergency Chrono-Recall back to Observatory with restored shields
+            player.position.set(0, 1.35, 22);
+            player.velocity.set(0, 0, 0);
+            GameState.hull = GameState.maxHull;
+            updateHullHUD();
+            const banner = document.getElementById('status-banner');
+            document.getElementById('status-banner-text').textContent = '⚠ АВАРІЙНИЙ ВІДКАТ ДО ОБСЕРВАТОРІЇ — ЩИТИ ВІДНОВЛЕНО';
+            banner.classList.remove('hidden');
+            setTimeout(() => {
+                if (!GameState.stasisActive) banner.classList.add('hidden');
+            }, 2600);
+        }
+    }
+
+    function updateZoneIndicator() {
+        const px = player.position.x;
+        const pz = player.position.z;
+        const distCenter = Math.hypot(px, pz);
+
+        let zone = 'Центральна Обсерваторія';
+        if (distCenter > 18) {
+            if (px >= 0 && pz < 0) zone = 'Неонові Моноліти';
+            else if (px >= 0 && pz >= 0) zone = 'Кільце Забутих Годинників';
+            else if (px < 0 && pz >= 0) zone = 'Астральний Шпиль';
+            else zone = 'Західні Руїни Обсерваторії';
+        }
+        if (zone !== GameState.currentZone) {
+            GameState.currentZone = zone;
+            document.getElementById('hud-zone').textContent = zone;
+        }
+    }
+
+    function triggerVictoryFinale() {
+        GameState.victory = true;
+        GameState.stasisActive = false;
+        document.body.classList.remove('stasis-active', 'boost-active');
+        sfx.playVictoryChord();
+
+        // Ignite Astrolabe Core in radiant gold
+        timeCoreMat.color.setHex(0xfff3b0);
+        timeCoreMat.emissive.setHex(0xffb703);
+        timeCoreMat.emissiveIntensity = 1.8;
+        astrolabeLight.color.setHex(0xffd166);
+        astrolabeLight.intensity = 4.5;
+
+        const mins = String(Math.floor(GameState.elapsedTime / 60)).padStart(2, '0');
+        const secs = String(Math.floor(GameState.elapsedTime % 60)).padStart(2, '0');
+        document.getElementById('stat-shards').textContent = `${GameState.shardsCollected} / ${GameState.totalShards}`;
+        document.getElementById('stat-time').textContent = `${mins}:${secs}`;
+        document.getElementById('victory-modal').classList.remove('hidden');
+    }
+
+    function resetGame() {
+        GameState.victory = false;
+        GameState.shardsCollected = 0;
+        GameState.hull = GameState.maxHull;
+        GameState.energy = 100;
+        GameState.stasisActive = false;
+        GameState.boostActive = false;
+        GameState.invulnTimer = 0;
+        GameState.elapsedTime = 0;
+
+        shards.forEach(s => {
+            s.collected = false;
+            s.group.visible = true;
+        });
+
+        player.position.set(0, 1.35, 22);
+        player.velocity.set(0, 0, 0);
+        player.yaw = 0;
+
+        timeCoreMat.color.setHex(0x38bdf8);
+        timeCoreMat.emissive.setHex(0x0284c7);
+        timeCoreMat.emissiveIntensity = 0.65;
+        astrolabeLight.intensity = 2.2;
+
+        document.getElementById('hud-shards').textContent = '0';
+        document.getElementById('hud-objective').innerHTML =
+            'Зберіть усі <span class="text-cyan-300 font-semibold">12 Хроно-Сфер</span> у чотирьох зонах Астрального Кільця.';
+        document.getElementById('shards-panel').classList.remove('astrolabe-ready');
+        document.getElementById('victory-modal').classList.add('hidden');
+        updateHullHUD();
+    }
+
+    function startGame() {
+        if (GameState.started) return;
+        GameState.started = true;
+        document.getElementById('title-screen').classList.add('hidden');
+        document.getElementById('hud-layer').classList.remove('hidden');
+        sfx.startAmbient();
+    }
+
+    document.getElementById('btn-start').addEventListener('click', startGame);
+    document.getElementById('btn-replay').addEventListener('click', resetGame);
+    document.getElementById('btn-ability-jump').addEventListener('click', () => player.jump());
+    document.getElementById('btn-ability-stasis').addEventListener('click', toggleChronoStasis);
+    document.getElementById('btn-audio').addEventListener('click', () => {
+        const on = sfx.toggle();
+        document.getElementById('audio-icon').textContent = on ? '🔊' : '🔇';
+    });
+
+    // =========================================================================
+    // 11. MAIN SIMULATION & RENDER LOOP
+    // =========================================================================
+    const clock = new THREE.Clock();
+
+    function distanceToSegment2D(px, pz, ax, az, bx, bz) {
+        const vx = bx - ax;
+        const vz = bz - az;
+        const wx = px - ax;
+        const wz = pz - az;
+        const lenSq = vx * vx + vz * vz;
+        const t = lenSq > 0 ? Math.max(0, Math.min(1, (wx * vx + wz * vz) / lenSq)) : 0;
+        const projX = ax + t * vx;
+        const projZ = az + t * vz;
+        return Math.hypot(px - projX, pz - projZ);
+    }
+
+    function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), 0.05);
+        const elapsed = clock.getElapsedTime();
+
+        // Time Dilation Multiplier for world hazards
+        const timeScale = GameState.stasisActive ? 0.18 : 1.0;
+
+        // Animate Central Astrolabe
+        astroRing1.rotation.y += dt * 0.45 * timeScale;
+        astroRing1.rotation.z += dt * 0.25 * timeScale;
+        astroRing2.rotation.y -= dt * 0.65 * timeScale;
+        astroRing3.rotation.x += dt * 0.9 * timeScale;
+        timeCoreMesh.rotation.y += dt * 1.1;
+        timeCoreMesh.position.y = 7.5 + Math.sin(elapsed * 2.2) * 0.35;
+
+        // Animate Gravity Anomalies
+        gravityAnomalies.forEach((a, i) => {
+            a.mesh.rotation.z += dt * 1.4 * timeScale * (i % 2 === 0 ? 1 : -1);
+        });
+
+        // Animate Shards & Check Collection
+        for (const s of shards) {
+            if (s.collected) continue;
+            s.group.position.y = 2.0 + Math.sin(elapsed * 2.8 + s.id) * 0.32;
+            s.core.rotation.y += dt * 1.9;
+            s.ring.rotation.z -= dt * 1.4;
+
+            if (GameState.started && !GameState.victory) {
+                const dist = Math.hypot(player.position.x - s.x, player.position.z - s.z);
+                if (dist < 3.1) {
+                    s.collected = true;
+                    s.group.visible = false;
+                    GameState.shardsCollected++;
+                    GameState.energy = Math.min(100, GameState.energy + 25);
+
+                    document.getElementById('hud-shards').textContent = GameState.shardsCollected;
+                    sfx.playShardCollect(GameState.shardsCollected);
+                    triggerArchivistTransmission(GameState.shardsCollected);
+
+                    if (GameState.shardsCollected >= GameState.totalShards) {
+                        document.getElementById('hud-objective').innerHTML =
+                            '<span class="text-amber-300 font-bold">Усі 12 Хроно-Сфер зібрано!</span> Летіть до центральної Астролябії!';
+                        document.getElementById('shards-panel').classList.add('astrolabe-ready');
+                    }
+                }
+            }
+        }
+
+        // Animate Laser Barriers & Check Collision
+        for (const b of laserBarriers) {
+            b.angle += b.speed * dt * timeScale;
+            b.group.rotation.y = b.angle;
+
+            if (GameState.started && !GameState.victory && player.position.y < 2.25) {
+                const cosA = Math.cos(b.angle);
+                const sinA = -Math.sin(b.angle);
+                const x1 = b.cx - cosA * b.length;
+                const z1 = b.cz - sinA * b.length;
+                const x2 = b.cx + cosA * b.length;
+                const z2 = b.cz + sinA * b.length;
+
+                const dist = distanceToSegment2D(player.position.x, player.position.z, x1, z1, x2, z2);
+                if (dist < 1.05) {
+                    damagePlayerHull();
+                }
+            }
+        }
+
+        if (!GameState.started) {
+            // Cinematic Orbiting Camera on Title Screen
+            const camAngle = elapsed * 0.18;
+            camera.position.set(Math.sin(camAngle) * 34, 13.5, Math.cos(camAngle) * 34);
+            camera.lookAt(0, 5.5, 0);
+        } else if (!GameState.victory) {
+            GameState.elapsedTime += dt;
+
+            const input = {
+                forward: keys['KeyW'] || keys['ArrowUp'],
+                backward: keys['KeyS'] || keys['ArrowDown'],
+                left: keys['KeyA'] || keys['ArrowLeft'],
+                right: keys['KeyD'] || keys['ArrowRight'],
+                boost: keys['ShiftLeft'] || keys['ShiftRight']
+            };
+
+            player.update(dt, elapsed, input);
+            updateZoneIndicator();
+
+            // Energy Drain & Regeneration
+            if (GameState.stasisActive) {
+                GameState.energy -= 19.0 * dt;
+                if (GameState.energy <= 0) {
+                    GameState.energy = 0;
+                    toggleChronoStasis();
+                }
+            } else if (GameState.boostActive) {
+                GameState.energy = Math.max(0, GameState.energy - 22.0 * dt);
+            } else {
+                GameState.energy = Math.min(100, GameState.energy + 14.0 * dt);
+            }
+
+            document.getElementById('energy-bar').style.width = `${GameState.energy}%`;
+            document.getElementById('energy-pct').textContent = `${Math.round(GameState.energy)}%`;
+
+            // Check Victory at Central Astrolabe
+            if (GameState.shardsCollected >= GameState.totalShards) {
+                const distToAstrolabe = Math.hypot(player.position.x, player.position.z);
+                if (distToAstrolabe < 9.5) {
+                    triggerVictoryFinale();
+                }
+            }
+
+            // Smooth Chase Camera
+            const camBackDist = GameState.boostActive ? 11.2 : 9.4;
+            const camHeight = 4.2 + (player.position.y - 1.35) * 0.45;
+            const desiredCamPos = new THREE.Vector3(
+                player.position.x + Math.sin(player.yaw) * camBackDist,
+                camHeight,
+                player.position.z + Math.cos(player.yaw) * camBackDist
+            );
+            camera.position.lerp(desiredCamPos, Math.min(1, dt * 8.5));
+
+            const lookAhead = new THREE.Vector3(
+                player.position.x - Math.sin(player.yaw) * 6.0,
+                player.position.y + 1.1,
+                player.position.z - Math.cos(player.yaw) * 6.0
+            );
+            camera.lookAt(lookAhead);
+
+            drawSpeedLines();
+            drawMiniRadar();
+        }
+
+        renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        resizeSpeedCanvas();
+    });
+
+    window.onload = function () {
+        animate();
+    };
+    </script>
+</body>
+</html>
